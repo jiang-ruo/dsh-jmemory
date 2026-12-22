@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Memory",
+    "description": "zcode-style file memory: per-workspace <slug>.md facts with a MEMORY.md index, injected every model step; memory_save / memory_delete tools; a left-nav 记忆 page (all workspaces) and a conversation tab (current workspace)."
+  }
+}

@@ -1,0 +1,115 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import {
+  PLUGIN_NAME,
+  MAX_INDEX_CHARS,
+  projectIdForPath,
+  memoryDirFor,
+  readSettings,
+  writeSettings,
+  ensureMemoryDir,
+  readIndex,
+  readMemories,
+  upsertMemory,
+  deleteMemory,
+} from '../lib/core.js'
+
+function tmpRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-test-'))
+}
+
+test('projectIdForPath is stable and slug+hash shaped', () => {
+  const p = 'E:\\work\\demo-workspace'
+  const id = projectIdForPath(p)
+  assert.equal(id, projectIdForPath(p))
+  assert.match(id, /^[a-z0-9-]+-[0-9a-f]{16}$/)
+})
+
+test('PLUGIN_NAME is package.json name', () => {
+  assert.equal(PLUGIN_NAME, 'dsh-jmemory')
+})
+
+test('memoryDirFor: unified vs workspace', () => {
+  const root = tmpRoot()
+  const cwd = path.join(root, 'my-workspace')
+  assert.equal(memoryDirFor(root, 'unified', cwd), path.join(root, 'projects', projectIdForPath(cwd), 'memory'))
+  assert.equal(
+    memoryDirFor(root, 'workspace', cwd),
+    path.join(cwd, '.dsh', 'dsh-jmemory', 'projects', projectIdForPath(cwd), 'memory'),
+  )
+})
+
+test('settings: default unified, can switch to workspace, rejects junk', () => {
+  const root = tmpRoot()
+  assert.equal(readSettings(root).layout, 'unified')
+  assert.equal(writeSettings(root, { layout: 'workspace' }).layout, 'workspace')
+  assert.equal(readSettings(root).layout, 'workspace')
+  assert.throws(() => writeSettings(root, { layout: 'nope' }))
+})
+
+test('upsert writes a slug file and a MEMORY.md line; readMemories reads it back', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  upsertMemory(dir, {
+    name: 'pnpm-only',
+    description: '这个项目统一用 pnpm 管理依赖',
+    type: 'project',
+    content: '安装、升级、移除依赖都用 pnpm。\n**Why:** 避免出现多份锁文件。\n**How to apply:** 涉及依赖的命令一律写成 pnpm。',
+  })
+
+  const text = fs.readFileSync(path.join(dir, 'pnpm-only.md'), 'utf8')
+  assert.match(text, /^---\nname: pnpm-only\n/)
+  assert.match(text, /metadata:\n  type: project/)
+
+  assert.match(readIndex(dir), /- \[pnpm-only\]\(pnpm-only\.md\) — 这个项目统一用 pnpm 管理依赖/)
+
+  const items = readMemories(dir)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].name, 'pnpm-only')
+  assert.equal(items[0].type, 'project')
+  assert.match(items[0].content, /\*\*Why:\*\*/)
+})
+
+test('upsert with the same name updates in place (no duplicate index lines)', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'first' })
+  upsertMemory(dir, { name: 'a', description: 'two', type: 'user', content: 'second' })
+  const lines = readIndex(dir).split('\n').filter((l) => l.includes('](a.md)'))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /two/)
+  assert.equal(readMemories(dir)[0].content, 'second')
+})
+
+test('invalid name / type / empty fields are rejected', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  assert.throws(() => upsertMemory(dir, { name: 'Bad Name', description: 'd', type: 'user', content: 'c' }))
+  assert.throws(() => upsertMemory(dir, { name: 'ok', description: 'd', type: 'nope', content: 'c' }))
+  assert.throws(() => upsertMemory(dir, { name: 'ok', description: '', type: 'user', content: 'c' }))
+})
+
+test('over 25000 chars -> throws, old index is unchanged (no truncation)', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  const filler = ('- filler ' + 'x'.repeat(90) + '\n').repeat(260)
+  assert.ok(filler.length > MAX_INDEX_CHARS)
+  fs.writeFileSync(path.join(dir, 'MEMORY.md'), filler)
+  const before = readIndex(dir)
+  assert.throws(() => upsertMemory(dir, { name: 'new-one', description: 'd', type: 'user', content: 'c' }), /25000/)
+  assert.equal(readIndex(dir), before)
+})
+
+test('delete removes the file and its index line', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  upsertMemory(dir, { name: 'x', description: 'd', type: 'user', content: 'c' })
+  deleteMemory(dir, 'x')
+  assert.equal(fs.existsSync(path.join(dir, 'x.md')), false)
+  assert.equal(readIndex(dir).includes('](x.md)'), false)
+  assert.equal(readMemories(dir).length, 0)
+})

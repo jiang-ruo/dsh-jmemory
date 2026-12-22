@@ -1,0 +1,6 @@
+# dsh-jmemory bundle patch: inserts the dual-face plugin row into the web
+# profile roster (host half = exports "."; browser half = exports "./client"
+# via the dsh.client declaration in package.json).
+- insert:
+    - id: dsh-jmemory
+      name: 'dsh-jmemory'
