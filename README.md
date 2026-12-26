@@ -19,5 +19,6 @@ dsh记忆插件，模仿ZCode机制做的记忆功能
 ```
 pnpm install
 pnpm build
-node --test test/
+pnpm typecheck
+pnpm test
 ```

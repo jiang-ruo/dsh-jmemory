@@ -1,11 +1,15 @@
-// dsh-jmemory 构建脚本：把 src/ 的源码打成 dist/ 下的运行产物。
+// dsh-jmemory 构建脚本：把 src/ 的源码打成 dist/ 下的运行产物与类型声明。
 //
-// host 半部 src/index.js → dist/index.js：ESM，Node 直接 import。
-// 浏览器半部 src/client/index.jsx → dist/client.js：必须继续走
-// window.__ModuleLoader__.load 的加载契约，所以固定输出 iife；styles.css 走
-// esbuild 的 text loader 变成字符串，运行时仍由组件以 <style> 注入。
+// 三个步骤，顺序有依赖：
+//   1) esbuild → dist/index.js   宿主半部：ESM，Node 直接 import。
+//   2) esbuild → dist/client.js  浏览器半部：必须继续走 window.__ModuleLoader__.load
+//      的加载契约，所以固定输出 iife；styles.css 走 text loader 变成字符串。
+//   3) tsc --emitDeclarationOnly → dist/**/*.d.ts
+//      esbuild 不做类型、也不产声明，声明必须由 tsc 单独产出；只覆盖宿主与 core，
+//      客户端是打包成 IIFE 的脚本，没有对外类型入口。
 
 import { build } from 'esbuild'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +23,7 @@ fs.rmSync(distDir, { recursive: true, force: true })
 
 // host 半部：Node ESM，打成单文件；package.json 的 main / exports["."] 指向它。
 await build({
-  entryPoints: [path.join(root, 'src/index.js')],
+  entryPoints: [path.join(root, 'src/index.ts')],
   outfile: path.join(distDir, 'index.js'),
   bundle: true,
   format: 'esm',
@@ -32,7 +36,7 @@ await build({
 
 // 浏览器半部：iife + JSX transform（jsxFactory 是组件里定义的 h）+ CSS 变字符串。
 await build({
-  entryPoints: [path.join(root, 'src/client/index.jsx')],
+  entryPoints: [path.join(root, 'src/client/index.tsx')],
   outfile: path.join(distDir, 'client.js'),
   bundle: true,
   format: 'iife', // 不设 globalName：不往全局挂东西，也不污染全局词法作用域
@@ -45,3 +49,10 @@ await build({
   logLevel: 'info',
   banner: { js: '// dsh-jmemory web client —— 由 build.mjs 从 src/client 构建生成，请勿直接编辑。' },
 })
+
+// 类型声明：用项目自带的 tsc，走 tsconfig.types.json（emitDeclarationOnly）。
+execFileSync(
+  process.execPath,
+  [path.join(root, 'node_modules/typescript/bin/tsc'), '-p', path.join(root, 'tsconfig.types.json')],
+  { stdio: 'inherit' },
+)

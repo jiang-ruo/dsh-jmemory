@@ -6,19 +6,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import {
-  PLUGIN_NAME,
-  MAX_INDEX_CHARS,
-  projectIdForPath,
-  memoryDirFor,
-  readSettings,
-  writeSettings,
-  ensureMemoryDir,
-  readIndex,
-  readMemories,
-  upsertMemory,
-  deleteMemory,
-} from '../src/core.js'
+import { PLUGIN_NAME, MAX_INDEX_CHARS } from '../src/core/constants.ts'
+import { projectIdForPath, memoryDirFor } from '../src/core/paths.ts'
+import { readSettings, writeSettings } from '../src/core/settings.ts'
+import { ensureMemoryDir, readIndex } from '../src/core/files.ts'
+import { readMemories, upsertMemory, deleteMemory } from '../src/core/memory.ts'
 
 // 每个用例各自 mkdtemp 一个临时 root，互不影响。
 function tmpRoot() {

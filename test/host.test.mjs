@@ -7,8 +7,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 
-import { apply } from '../src/index.js'
-import { memoryDirFor, readMemories, readIndex, PLUGIN_NAME, writeSettings } from '../src/core.js'
+import { apply } from '../src/index.ts'
+import { PLUGIN_NAME } from '../src/core/constants.ts'
+import { memoryDirFor } from '../src/core/paths.ts'
+import { writeSettings } from '../src/core/settings.ts'
+import { readIndex } from '../src/core/files.ts'
+import { readMemories } from '../src/core/memory.ts'
 
 // 最小化的宿主 ctx 假对象：把注册的 section / tool / route 记到 rec 里供断言。
 // effect 直接同步执行回调，模拟真实宿主注册副作用。

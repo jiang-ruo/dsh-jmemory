@@ -3,18 +3,67 @@
 // React 由宿主在 factory(require) 里注入，所以这里用工厂函数接收它；源码不直接
 // import 'react'——构建期没有这个依赖，只有宿主运行时才有。
 
+import type * as ReactTypes from 'react'
 import { postJson } from '../api.js'
 
+// 存储位置：统一管理（unified）或放到各个工作区（workspace）。
+export type MemoryLayout = 'unified' | 'workspace'
+
+// 一条记忆条目：服务端 readMemories 的字段，加上列表接口附带的工作区归属信息。
+export interface MemoryItem {
+  name: string
+  description: string
+  type: string
+  file: string
+  content: string
+  workspaceId: string | null
+  workspaceTitle?: string
+  projectId?: string
+}
+
+// 记忆条目所属的工作区（会话没有对应工作区时 id 为 null，title 退回目录名）。
+export interface MemoryWorkspace {
+  id: string | null
+  title: string
+  path?: string
+}
+
+// 列表接口 /memories 的响应。
+export interface MemoriesResponse {
+  layout: MemoryLayout
+  workspace: MemoryWorkspace | null
+  items: MemoryItem[]
+}
+
+// MemoryList 只依赖 items：会话页在没有 sessionId 时给出的是只有 items 的空壳。
+export interface MemoryListData {
+  items?: MemoryItem[] | null
+}
+
+interface MemoryIconProps {
+  size?: number
+}
+
+interface MemoryCardProps {
+  item: MemoryItem
+  onChanged?: () => void
+}
+
+interface MemoryListProps {
+  data: MemoryListData | null | undefined
+  onChanged?: () => void
+}
+
 // 生成记忆相关组件（MemoryIcon / MemoryCard / MemoryList）。
-export function createMemoryComponents(React) {
+export function createMemoryComponents(React: typeof ReactTypes) {
   const h = React.createElement
   const { useState, useEffect } = React
 
   // 类型 → 中文展示名；未知类型回退到原始 type 文本，再没有就是「未知」。
-  const TYPE_LABEL = { user: '用户', feedback: '反馈', project: '项目', reference: '参考' }
+  const TYPE_LABEL: Record<string, string> = { user: '用户', feedback: '反馈', project: '项目', reference: '参考' }
 
   // 侧栏「记忆」入口的图标（内存条样式）；size 可由调用方覆盖。
-  function MemoryIcon(props) {
+  function MemoryIcon(props: MemoryIconProps) {
     const size = (props && props.size) || 16
     return (
       <svg
@@ -35,7 +84,7 @@ export function createMemoryComponents(React) {
   }
 
   // 一条记忆卡片：点标题行展开/收起；展开后可编辑正文、保存或删除。
-  function MemoryCard(props) {
+  function MemoryCard(props: MemoryCardProps) {
     const item = props.item
     const [open, setOpen] = useState(false)
     const [text, setText] = useState(item.content)
@@ -60,7 +109,7 @@ export function createMemoryComponents(React) {
         })
         setMessage('已保存')
         if (props.onChanged) props.onChanged()
-      } catch (error) {
+      } catch (error: any) {
         setMessage('失败：' + ((error && error.message) || error))
       } finally {
         setBusy(false)
@@ -74,7 +123,7 @@ export function createMemoryComponents(React) {
       try {
         await postJson('/delete', { workspaceId: item.workspaceId, name: item.name })
         if (props.onChanged) props.onChanged()
-      } catch (error) {
+      } catch (error: any) {
         setMessage('失败：' + ((error && error.message) || error))
         setBusy(false)
       }
@@ -118,7 +167,7 @@ export function createMemoryComponents(React) {
   }
 
   // 列表容器：加载中 / 空列表 / 正常列表三种形态。
-  function MemoryList(props) {
+  function MemoryList(props: MemoryListProps) {
     const data = props.data
     if (!data) return <div className="dsmem-msg">加载中…</div>
     if (!data.items || data.items.length === 0) {
@@ -144,3 +193,6 @@ export function createMemoryComponents(React) {
 
   return { MemoryIcon, MemoryCard, MemoryList }
 }
+
+// createMemoryComponents 的返回类型：三个记忆相关组件。
+export type MemoryComponents = ReturnType<typeof createMemoryComponents>

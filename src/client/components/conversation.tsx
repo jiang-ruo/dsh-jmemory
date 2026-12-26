@@ -2,18 +2,30 @@
 //
 // CSS 文本由 esbuild 的 text loader 内联；MemoryList 复用 memory 组件工厂的那一份。
 
+import type * as ReactTypes from 'react'
 import CSS from '../styles.css'
 import { getJson, openLocation } from '../api.js'
+import type { MemoryComponents, MemoryItem, MemoryWorkspace, MemoriesResponse } from './memory.js'
+
+// 会话页自己的数据形态：没有 sessionId 时只给空 items，不带 /memories 的 layout。
+interface ConversationData {
+  items: MemoryItem[]
+  workspace: MemoryWorkspace | null
+}
+
+interface CurrentWorkspaceViewProps {
+  sessionId?: string
+}
 
 // 生成会话页组件 CurrentWorkspaceView。
-export function createConversationView(React, memory) {
+export function createConversationView(React: typeof ReactTypes, memory: MemoryComponents) {
   const h = React.createElement
   const { useState, useEffect, useCallback } = React
   const { MemoryList } = memory
 
-  function CurrentWorkspaceView(props) {
+  function CurrentWorkspaceView(props: CurrentWorkspaceViewProps) {
     const sessionId = props && props.sessionId
-    const [data, setData] = useState(null)
+    const [data, setData] = useState<ConversationData | null>(null)
     const [error, setError] = useState('')
     const load = useCallback(() => {
       // 没有 sessionId 就没什么可查：给一个空列表，避免发出无意义的请求。
@@ -21,7 +33,7 @@ export function createConversationView(React, memory) {
         setData({ items: [], workspace: null })
         return
       }
-      getJson('/memories?sessionId=' + encodeURIComponent(sessionId))
+      getJson<MemoriesResponse>('/memories?sessionId=' + encodeURIComponent(sessionId))
         .then((value) => {
           setData(value)
           setError('')
