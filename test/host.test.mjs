@@ -74,24 +74,41 @@ function callRoute(route, url, method = 'GET', body) {
 }
 
 // ---- apply 注册与提示词区块 ----
-test('apply registers one section, two tools, one http route', () => {
+test('apply registers two prompt sections, two tools, one http route', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
   const cwd = path.join(root, 'ws')
   fs.mkdirSync(cwd, { recursive: true })
   const { ctx, rec } = harness(cwd)
   apply(ctx, { root })
   writeSettings(root, { layout: 'unified' })
-  assert.equal(rec.sections.length, 1)
-  assert.equal(rec.sections[0].name, PLUGIN_NAME)
-  assert.equal(rec.sections[0].interpolate, false)
+
+  // 规则与索引拆成两段：规则是常量字符串（每步都不变），索引是函数（随记忆变化）。
+  assert.equal(rec.sections.length, 2)
+  const rules = rec.sections.find((s) => s.name === `${PLUGIN_NAME}:rules`)
+  const index = rec.sections.find((s) => s.name === `${PLUGIN_NAME}:index`)
+  assert.ok(rules, 'rules section registered')
+  assert.ok(index, 'index section registered')
+  assert.equal(rules.interpolate, false)
+  assert.equal(index.interpolate, false)
+  assert.ok(rules.order < index.order, 'rules injected before the index')
+  assert.equal(typeof rules.text, 'string', 'rules text is a constant string')
+  assert.equal(typeof index.text, 'function', 'index text is evaluated per step')
+
   assert.deepEqual(rec.tools.map((t) => t.name).sort(), ['memory_delete', 'memory_save'])
   assert.equal(rec.route.kind, 'prefix')
   assert.equal(rec.route.path, `/${PLUGIN_NAME}/api`)
 
-  const prompt = rec.sections[0].text({ session: { id: 's1', header: { cwd } } })
+  const indexText = index.text({ session: { id: 's1', header: { cwd } } })
+  // 规则段不含目录：目录属于会变的部分，放在索引段。
+  assert.doesNotMatch(rules.text, new RegExp(cwd.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')))
+  assert.match(indexText, /记忆目录/)
+  assert.match(indexText, /当前 MEMORY\.md/)
+
+  const prompt = rules.text + '\n\n' + indexText
   assert.match(prompt, /# 记忆/)
   assert.match(prompt, /MEMORY\.md/)
   assert.match(prompt, /memory_save/)
+  assert.match(prompt, /记忆目录/)
 })
 
 // ---- 记忆工具 ----
