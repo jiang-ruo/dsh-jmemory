@@ -1,9 +1,9 @@
-// dsh-jmemory host plugin: system prompt section, memory_save / memory_delete
-// tools, and the small HTTP API the client half reads.
+// dsh-jmemory 宿主端（host）插件：注册 system prompt 记忆区块、memory_save /
+// memory_delete 两个工具，以及客户端半部读取的小型 HTTP API。
 //
-// Memory files:
-//   unified (default, 统一管理):  <root>/projects/<projectId>/memory/{MEMORY.md, <slug>.md}
-//   workspace (各个工作区):       <workspace>/.dsh/dsh-jmemory/projects/<projectId>/memory/{MEMORY.md, <slug>.md}
+// 记忆文件布局（同一套目录结构，只是根不同）：
+//   unified（默认，统一管理）：  <root>/projects/<projectId>/memory/{MEMORY.md, <slug>.md}
+//   workspace（各个工作区）：     <workspace>/.dsh/dsh-jmemory/projects/<projectId>/memory/{MEMORY.md, <slug>.md}
 
 import os from 'node:os'
 import path from 'node:path'
@@ -20,14 +20,18 @@ import {
   readMemories,
   upsertMemory,
   deleteMemory,
-} from './lib/core.js'
+} from './core.js'
 
 export const name = PLUGIN_NAME
 export const inject = ['systemPrompt', 'tools', 'workspaceRegistry', 'webServer']
 
+// 未通过 config.root 指定时的默认数据根目录（用户主目录下的 .dsh/dsh-jmemory）。
 const DEFAULT_ROOT = path.join(os.homedir(), '.dsh', PLUGIN_NAME)
 const API_PREFIX = `/${PLUGIN_NAME}/api`
 
+// ------------------------------------------------------------------------ 辅助 ---
+// 拼出注入 system prompt 的「# 记忆」区块：格式说明 + 保存规则 + 当前 MEMORY.md 索引。
+// 索引超限时在末尾附一段警告——模型看到才会先去删过期条目，而不是反复保存失败。
 function buildMemoryPrompt(dir, indexText) {
   const shown = indexText.trim() || '(空)'
   const length = [...indexText].length
@@ -73,6 +77,8 @@ function buildMemoryPrompt(dir, indexText) {
   ].join('\n')
 }
 
+// 在系统文件管理器中打开记忆目录。用 detached + stdio: 'ignore' 并 unref 掉子进程：
+// 打开窗口是即发即忘的，不能让子进程或管道拖住宿主进程；按平台选系统命令。
 function openFolderInOS(dir) {
   const options = { detached: true, stdio: 'ignore' }
   const child =
@@ -85,10 +91,14 @@ function openFolderInOS(dir) {
   child.unref()
 }
 
+// 插件入口：注册 system prompt 记忆区块、memory_save / memory_delete 工具和 HTTP 路由。
 export function apply(ctx, config = {}) {
   const root = config && config.root ? path.resolve(String(config.root)) : DEFAULT_ROOT
+  // 会话 id → cwd 的兜底缓存：systemPrompt 回调里顺手记下，供 workspaceRegistry
+  // 查不到该会话时仍能定位记忆目录。
   const cwdBySession = new Map()
 
+  // workspaceRegistry 可能还没就绪或抛错；取不到就当作没有工作区，别让整个 prompt 失败。
   const allWorkspaces = () => {
     try {
       return ctx.workspaceRegistry.list()
@@ -116,13 +126,14 @@ export function apply(ctx, config = {}) {
     return cwd
   }
 
+  // 每次现读 settings：界面切换 layout 后下一次调用立即生效，不必重启。
   function dirForCwd(cwd) {
     return memoryDirFor(root, readSettings(root).layout, cwd)
   }
 
-  // ---------------------------------------------------------------- prompt ---
-  // Re-evaluated on every model step: a write from any session is visible to
-  // every other session on its next step without any extra sync mechanism.
+  // ---------------------------------------------------------------- 提示词 ---
+  // 每个模型步骤都会重新求值：任何一个会话的写入，其它会话下一步就能看到，
+  // 不需要任何额外的同步机制。
   ctx.effect(() =>
     ctx.systemPrompt.section({
       name: PLUGIN_NAME,
@@ -140,7 +151,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  // ----------------------------------------------------------------- tools ---
+  // ----------------------------------------------------------------- 工具 ---
   const textBlock = (value) => [
     { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
   ]
@@ -196,10 +207,11 @@ export function apply(ctx, config = {}) {
     },
   }))
 
-  // ------------------------------------------------------------------- HTTP ---
-  // NOTE: webServer WebResource routes answer GET/HEAD only (any other method is
-  // rejected with 405 before matching), so the API is a WebRoute handler that
-  // reads the Node IncomingMessage body and writes the ServerResponse itself.
+  // --------------------------------------------------------------- HTTP 接口 ---
+  // 注意：webServer 的 WebResource 路由只响应 GET/HEAD（其它方法在匹配前就以 405
+  // 拒绝），所以这些 API 走 WebRoute handler，自己读 Node 的 IncomingMessage
+  // 请求体并直接写 ServerResponse。
+  // 记忆状态随写入变化，禁止客户端缓存。
   const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
 
   function sendJson(res, value, status = 200) {
@@ -207,6 +219,7 @@ export function apply(ctx, config = {}) {
     res.end(JSON.stringify(value))
   }
 
+  // WebRoute 只给 Node 原始的 IncomingMessage，这里自己把请求体读完再解析。
   async function readJsonBody(req) {
     const chunks = []
     for await (const chunk of req) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
@@ -214,6 +227,7 @@ export function apply(ctx, config = {}) {
     return text ? JSON.parse(text) : {}
   }
 
+  // ------------------------------------------------------------ 状态与查询 ---
   function state() {
     const layout = readSettings(root).layout
     const workspaces = allWorkspaces().map((w) => ({
@@ -246,6 +260,7 @@ export function apply(ctx, config = {}) {
       if (!w) return { layout, workspace: null, items: [] }
       return { layout, workspace: { id: w.id, title: w.title }, items: itemsForWorkspace(w) }
     }
+    // 该会话没有对应工作区时，退回 systemPrompt 阶段缓存下来的 cwd 查找。
     if (sessionId) {
       const w = findWorkspaceBySession(sessionId)
       if (w) return { layout, workspace: { id: w.id, title: w.title }, items: itemsForWorkspace(w) }
@@ -264,6 +279,7 @@ export function apply(ctx, config = {}) {
     return { layout, workspace: null, items }
   }
 
+  // 按请求体里的 workspaceId / sessionId 定位写入目录；两者都定位不到就抛错，不能凭空造目录。
   function dirForSaveBody(body) {
     const layout = readSettings(root).layout
     if (body && body.workspaceId) {
@@ -277,6 +293,8 @@ export function apply(ctx, config = {}) {
     throw new Error('找不到对应的工作区，无法写入记忆')
   }
 
+  // 路由分发：GET /state、GET /memories，POST /save、/delete、/layout、/open。
+  // 顶层 try/catch 兜住所有异常，统一转成 400 的 JSON 错误（客户端只读 JSON）。
   async function handleRequest(req, res) {
     try {
       const url = new URL(req.url, 'http://localhost')

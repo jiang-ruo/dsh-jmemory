@@ -1,3 +1,5 @@
+// src/index.js 宿主插件（apply）的测试：用假的 ctx 记录注册结果，直接调用工具和
+// HTTP 路由的处理函数，覆盖 system prompt 区块、两个记忆工具和 HTTP API。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -5,9 +7,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 
-import { apply } from '../index.js'
-import { memoryDirFor, readMemories, readIndex, PLUGIN_NAME, writeSettings } from '../lib/core.js'
+import { apply } from '../src/index.js'
+import { memoryDirFor, readMemories, readIndex, PLUGIN_NAME, writeSettings } from '../src/core.js'
 
+// 最小化的宿主 ctx 假对象：把注册的 section / tool / route 记到 rec 里供断言。
+// effect 直接同步执行回调，模拟真实宿主注册副作用。
 function harness(cwd) {
   const rec = { sections: [], tools: [], route: null }
   const ctx = {
@@ -41,6 +45,7 @@ function harness(cwd) {
   return { ctx, rec }
 }
 
+// 用假 req（把 body 包成 Readable 流）和假 res 调路由 handler，解析成 { status, json }。
 function callRoute(route, url, method = 'GET', body) {
   return new Promise((resolve, reject) => {
     const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
@@ -68,6 +73,7 @@ function callRoute(route, url, method = 'GET', body) {
   })
 }
 
+// ---- apply 注册与提示词区块 ----
 test('apply registers one section, two tools, one http route', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
   const cwd = path.join(root, 'ws')
@@ -88,6 +94,7 @@ test('apply registers one section, two tools, one http route', () => {
   assert.match(prompt, /memory_save/)
 })
 
+// ---- 记忆工具 ----
 test('memory_save tool writes into the current workspace dir; memory_delete removes it', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
   const cwd = path.join(root, 'ws')
@@ -114,6 +121,7 @@ test('memory_save tool writes into the current workspace dir; memory_delete remo
   assert.equal(readMemories(dir).length, 0)
 })
 
+// ---- HTTP API ----
 test('http api: state, memories, save, layout', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
   const cwd = path.join(root, 'ws')

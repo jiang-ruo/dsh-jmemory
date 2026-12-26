@@ -1,3 +1,5 @@
+// src/core.js 的单元测试：每个用例在系统临时目录里真实读写，覆盖项目 id、路径映射、
+// 设置的读写、记忆的增删改查以及 25000 字符的索引上限。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -16,12 +18,14 @@ import {
   readMemories,
   upsertMemory,
   deleteMemory,
-} from '../lib/core.js'
+} from '../src/core.js'
 
+// 每个用例各自 mkdtemp 一个临时 root，互不影响。
 function tmpRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-test-'))
 }
 
+// ---- 基础：项目 id、常量、路径映射、设置 ----
 test('projectIdForPath is stable and slug+hash shaped', () => {
   const p = 'E:\\work\\demo-workspace'
   const id = projectIdForPath(p)
@@ -51,6 +55,7 @@ test('settings: default unified, can switch to workspace, rejects junk', () => {
   assert.throws(() => writeSettings(root, { layout: 'nope' }))
 })
 
+// ---- 写入 / 读取 ----
 test('upsert writes a slug file and a MEMORY.md line; readMemories reads it back', () => {
   const dir = path.join(tmpRoot(), 'memory')
   ensureMemoryDir(dir)
@@ -85,6 +90,7 @@ test('upsert with the same name updates in place (no duplicate index lines)', ()
   assert.equal(readMemories(dir)[0].content, 'second')
 })
 
+// ---- 校验与上限 ----
 test('invalid name / type / empty fields are rejected', () => {
   const dir = path.join(tmpRoot(), 'memory')
   ensureMemoryDir(dir)
@@ -96,6 +102,7 @@ test('invalid name / type / empty fields are rejected', () => {
 test('over 25000 chars -> throws, old index is unchanged (no truncation)', () => {
   const dir = path.join(tmpRoot(), 'memory')
   ensureMemoryDir(dir)
+  // 造一个超过上限的索引，验证超限时抛错且旧索引原样保留（不截断）。
   const filler = ('- filler ' + 'x'.repeat(90) + '\n').repeat(260)
   assert.ok(filler.length > MAX_INDEX_CHARS)
   fs.writeFileSync(path.join(dir, 'MEMORY.md'), filler)
@@ -104,6 +111,7 @@ test('over 25000 chars -> throws, old index is unchanged (no truncation)', () =>
   assert.equal(readIndex(dir), before)
 })
 
+// ---- 删除 ----
 test('delete removes the file and its index line', () => {
   const dir = path.join(tmpRoot(), 'memory')
   ensureMemoryDir(dir)

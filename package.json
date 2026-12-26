@@ -1,14 +1,13 @@
 {
   "name": "dsh-jmemory",
-  "version": "0.1.0",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "zcode-style file memory for DSH: per-workspace Markdown memory files + MEMORY.md index, prompt section, memory_save/memory_delete tools, and two web UI entries.",
-  "main": "index.js",
+  "main": "dist/index.js",
   "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
-    "./locale/*.json": "./locale/*.json",
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
@@ -29,16 +28,14 @@
     "dsh": ">=0.3.0-rc.4 <0.4.0-0"
   },
   "files": [
-    "index.js",
-    "client.js",
-    "lib/**",
-    "locale/*.json",
+    "dist/**",
     "icon.svg",
     "cordis.patch.yml",
     "README.md"
   ],
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "build": "node build.mjs"
   },
   "keywords": [
     "dsh",
@@ -46,5 +43,8 @@
     "deepseek-harness",
     "memory"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

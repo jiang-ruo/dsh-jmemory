@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "记忆",
-    "description": "zcode 风格的文件记忆：每个工作区一个 <slug>.md 事实文件 + MEMORY.md 索引，每步注入系统提示；memory_save / memory_delete 工具；左侧「记忆」页（全部工作区）与对话 tab「记忆」（当前工作区）。"
-  }
-}
