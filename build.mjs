@@ -4,7 +4,7 @@
 //   1) esbuild → dist/index.js   宿主半部：ESM，Node 直接 import。
 //   2) esbuild → dist/client.js  浏览器半部：必须继续走 window.__ModuleLoader__.load
 //      的加载契约，所以固定输出 iife；styles.css 走 text loader 变成字符串。
-//   3) tsc --emitDeclarationOnly → dist/**/*.d.ts
+//   3) tsc --emitDeclarationOnly → dist/**/*.d.ts，随后只保留 dist/index.d.ts
 //      esbuild 不做类型、也不产声明，声明必须由 tsc 单独产出；只覆盖宿主与 core，
 //      客户端是打包成 IIFE 的脚本，没有对外类型入口。
 
@@ -56,3 +56,29 @@ execFileSync(
   [path.join(root, 'node_modules/typescript/bin/tsc'), '-p', path.join(root, 'tsconfig.types.json')],
   { stdio: 'inherit' },
 )
+
+// 只保留对外入口的声明。tsc 会顺着 src/index.ts 的 import 给每个内部模块都产一份 .d.ts，
+// 但这些模块在 dist 里并没有独立的 JS（都被打进 index.js），使用方也不可达；
+// 留着只会让人误以为 dist 里还有 prompt.js / core/memory.js 之类的文件。
+const entryDeclaration = path.join(distDir, 'index.d.ts')
+const entryText = fs.readFileSync(entryDeclaration, 'utf8')
+
+// 入口声明一旦引用本地声明文件，裁剪就会把类型入口弄坏——这种情况保留整棵声明树。
+if (/from\s+['"]\.\.?\//.test(entryText) || /import\(\s*['"]\.\.?\//.test(entryText)) {
+  console.warn('[build] dist/index.d.ts 引用了本地声明文件，保留完整声明目录')
+} else {
+  pruneDeclarations(distDir)
+}
+
+/** 删掉除 dist/index.d.ts 外的所有 .d.ts，以及因此变空的目录。 */
+function pruneDeclarations(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      pruneDeclarations(full)
+      if (fs.readdirSync(full).length === 0) fs.rmdirSync(full)
+    } else if (entry.name.endsWith('.d.ts') && full !== entryDeclaration) {
+      fs.rmSync(full)
+    }
+  }
+}

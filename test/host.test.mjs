@@ -98,21 +98,24 @@ test('apply registers two prompt sections, two tools, one http route', () => {
   assert.equal(typeof rules.text, 'string', 'rules text is a constant string')
   assert.equal(typeof index.text, 'function', 'index text is evaluated per step')
 
-  assert.deepEqual(rec.tools.map((t) => t.name).sort(), ['memory_delete', 'memory_save'])
+  assert.deepEqual(rec.tools.map((t) => t.name).sort(), ['memory_delete', 'memory_read', 'memory_save'])
   assert.equal(rec.route.kind, 'prefix')
   assert.equal(rec.route.path, `/${PLUGIN_NAME}/api`)
 
   const indexText = index.text({ session: { id: 's1', header: { cwd } } })
-  // 规则段不含目录：目录属于会变的部分，放在索引段。
-  assert.doesNotMatch(rules.text, new RegExp(cwd.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')))
-  assert.match(indexText, /记忆目录/)
-  assert.match(indexText, /当前 MEMORY\.md/)
+  // 两段都不向模型暴露存储形态：目录、索引文件名、记忆文件名一律不出现。
+  const cwdPattern = new RegExp(cwd.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+  assert.doesNotMatch(rules.text, cwdPattern)
+  assert.doesNotMatch(indexText, cwdPattern)
+  assert.doesNotMatch(indexText, /MEMORY\.md/)
+  assert.doesNotMatch(indexText, /\.md\b/)
+  // 空目录只给出占位，不描述结构。
+  assert.match(indexText, /暂无记忆/)
 
   const prompt = rules.text + '\n\n' + indexText
   assert.match(prompt, /# 记忆/)
-  assert.match(prompt, /MEMORY\.md/)
   assert.match(prompt, /memory_save/)
-  assert.match(prompt, /记忆目录/)
+  assert.doesNotMatch(prompt, /MEMORY\.md/)
 })
 
 // ---- 记忆工具 ----
@@ -140,6 +143,35 @@ test('memory_save tool writes into the current workspace dir; memory_delete remo
 
   await del.execute({ name: 'pnpm-only' }, exec)
   assert.equal(readMemories(dir).length, 0)
+})
+
+// ---- memory_read ----
+test('memory_read returns the stored memory with its metadata; unknown name throws', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
+  const cwd = path.join(root, 'ws')
+  fs.mkdirSync(cwd, { recursive: true })
+  const { ctx, rec } = harness(cwd)
+  apply(ctx, { root })
+  writeSettings(root, { layout: 'unified' })
+
+  const save = rec.tools.find((t) => t.name === 'memory_save')
+  const read = rec.tools.find((t) => t.name === 'memory_read')
+  const exec = { agent: { id: 's1' } }
+
+  await save.execute(
+    { name: 'pnpm-only', description: '统一用 pnpm', type: 'project', content: '用 pnpm。' },
+    exec,
+  )
+
+  const text = await read.execute({ name: 'pnpm-only' }, exec)
+  assert.match(text, /记忆 pnpm-only（project）/)
+  assert.match(text, /摘要：统一用 pnpm/)
+  assert.match(text, /用 pnpm。/)
+  // 返回体不带文件名等存储信息。
+  assert.doesNotMatch(text, /\.md/)
+
+  await assert.rejects(() => read.execute({ name: 'missing-one' }, exec), /没有找到记忆 missing-one/)
+  await assert.rejects(() => read.execute({ name: 'Not A Slug' }, exec), /name 不是合法的记忆名/)
 })
 
 // ---- HTTP API ----

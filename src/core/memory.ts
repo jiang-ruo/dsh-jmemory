@@ -106,6 +106,16 @@ export function readMemories(dir: string): MemoryRecord[] {
   return out
 }
 
+// 按 name 读一条记忆。复用 readMemories：目录很小，没必要为单条再写一遍解析；
+// name 先按合法 slug 校验，非法或找不到都抛错（工具层直接把它变成工具错误）。
+export function readMemory(dir: string, name: unknown): MemoryRecord {
+  const slug = String(name || '').trim()
+  if (!NAME_PATTERN.test(slug)) throw new Error('name 不是合法的记忆名')
+  const found = readMemories(dir).find((memory) => memory.name === slug || memory.file === `${slug}.md`)
+  if (found === undefined) throw new Error(`没有找到记忆 ${slug}`)
+  return found
+}
+
 // 用 `](file)` 作为匹配键（索引行的链接目标就是文件名），命中就原地替换那一行，
 // 保证同名更新不会产生重复索引行；找不到才追加。
 function updateIndex(indexText: string, line: string, file: string): string {
@@ -148,10 +158,7 @@ export function upsertMemory(dir: string, input: MemoryInput | null | undefined)
   const nextIndex = updateIndex(readIndex(dir), renderIndexLine(name, description), file)
   const chars = [...nextIndex].length
   if (chars > MAX_INDEX_CHARS) {
-    throw new Error(
-      `MEMORY.md 将变成 ${chars} 字符，超过 ${MAX_INDEX_CHARS} 字符上限；写入失败，旧版本保留。` +
-        '请先删掉过期的记忆条目，再重新保存。',
-    )
+    throw new Error('记忆过长，请删除过期条目或合理精简摘要条目。')
   }
 
   const text = [

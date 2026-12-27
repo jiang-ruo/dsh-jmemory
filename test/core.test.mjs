@@ -99,7 +99,7 @@ test('over 25000 chars -> throws, old index is unchanged (no truncation)', () =>
   assert.ok(filler.length > MAX_INDEX_CHARS)
   fs.writeFileSync(path.join(dir, 'MEMORY.md'), filler)
   const before = readIndex(dir)
-  assert.throws(() => upsertMemory(dir, { name: 'new-one', description: 'd', type: 'user', content: 'c' }), /25000/)
+  assert.throws(() => upsertMemory(dir, { name: 'new-one', description: 'd', type: 'user', content: 'c' }), /记忆过长/)
   assert.equal(readIndex(dir), before)
 })
 
