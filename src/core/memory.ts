@@ -71,8 +71,10 @@ export function parseMemoryFile(text: string): ParsedMemoryFile {
   return { name, description, type, content: (m[2] ?? '').replace(/^\r?\n/, '') }
 }
 
+// 索引行直接写成给模型看的样子：`- [name] — 摘要`。链接语法保留，让模型一眼认出这是条目名；
+// 不带文件名，索引内容可以原样进提示词，读取时不需要再加工。
 export function renderIndexLine(name: string, description: string): string {
-  return `- [${name}](${name}.md) — ${description}`
+  return `- [${name}] — ${description}`
 }
 
 // 只收 .md 且跳过 MEMORY.md（索引不算记忆）；frontmatter 缺 name 时退回文件名；
@@ -116,24 +118,22 @@ export function readMemory(dir: string, name: unknown): MemoryRecord {
   return found
 }
 
-// 用 `](file)` 作为匹配键（索引行的链接目标就是文件名），命中就原地替换那一行，
-// 保证同名更新不会产生重复索引行；找不到才追加。
-function updateIndex(indexText: string, line: string, file: string): string {
-  const lines = indexText.length ? indexText.split(/\r?\n/) : []
-  const needle = `](${file})`
+// 用行首的 `- [name]` 作为匹配键，命中就原地替换那一行，保证同名更新不会产生重复索引行；
+// 找不到才追加。这样旧格式（`- [name](name.md) — …`）在下次保存时也会被就地升级成新格式。
+function updateIndex(indexText: string, line: string, name: string): string {
+  // 先去掉结尾换行再切行：否则 split 会留下一个空串，追加时就会在两条之间夹一个空行。
+  const lines = indexText.length ? indexText.replace(/\n+$/, '').split(/\r?\n/) : []
+  const needle = new RegExp(`^-\\s*\\[${name}\\]`)
   let found = false
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i]?.includes(needle)) {
+    if (needle.test(lines[i] ?? '')) {
       lines[i] = line
       found = true
       break
     }
   }
-  if (!found) {
-    if (indexText.length && !indexText.endsWith('\n')) lines.push('')
-    lines.push(line)
-  }
-  return lines.join('\n').replace(/\n{0,2}$/, '\n')
+  if (!found) lines.push(line)
+  return lines.length > 0 ? `${lines.join('\n')}\n` : ''
 }
 
 // ------------------------------------------------------------ 写入与删除 ---
@@ -155,7 +155,7 @@ export function upsertMemory(dir: string, input: MemoryInput | null | undefined)
   if (!content) throw new Error('content 不能为空')
 
   const file = `${name}.md`
-  const nextIndex = updateIndex(readIndex(dir), renderIndexLine(name, description), file)
+  const nextIndex = updateIndex(readIndex(dir), renderIndexLine(name, description), name)
   const chars = [...nextIndex].length
   if (chars > MAX_INDEX_CHARS) {
     throw new Error('记忆过长，请删除过期条目或合理精简摘要条目。')
@@ -188,7 +188,8 @@ export function deleteMemory(dir: string, name: unknown): RemovedMemory {
   if (fs.existsSync(full)) fs.unlinkSync(full)
   const indexText = readIndex(dir)
   const lines = indexText ? indexText.split(/\r?\n/) : []
-  const kept = lines.filter((line) => !line.includes(`](${file})`))
+  const needle = new RegExp(`^-\\s*\\[${slug}\\]`)
+  const kept = lines.filter((line) => !needle.test(line))
   if (kept.length !== lines.length) {
     atomicWriteFile(path.join(dir, MEMORY_FILE), kept.join('\n').replace(/\n{0,2}$/, '\n'))
   }

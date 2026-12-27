@@ -33,19 +33,10 @@ export const MEMORY_RULES = `# 记忆
 - 保存前先看下面的条目：已有覆盖同一主题的就更新，不要新建重复条目。
 - 仓库已有的内容（代码结构、历史修复、git 历史、CLAUDE.md）和只与当前对话相关的内容，都不保存。`
 
-// 动态索引段：只给模型「名字 — 摘要」列表。磁盘上的索引文件仍是 Markdown 链接格式（给人看），
-// 这里把链接与文件名剥掉——agent 只需要知道有哪些记忆，不需要知道记忆是怎么存的。
-// 超限不在提示词里预告，交给 memory_save 在真正写入时直接报错。
+// 动态索引段：索引文件本身就是给模型看的格式（`- [name] — 摘要`），这里原样返回，
+// 不做任何解析或改写。超限不在提示词里预告，交给 memory_save 在真正写入时直接报错。
 export function buildMemoryIndex(indexText: string): string {
-  const entries: string[] = []
-  for (const line of indexText.split(/\r?\n/)) {
-    const match = /^\s*-\s*\[([^\]]+)\]\([^)]*\)\s*[—-]?\s*(.*)$/.exec(line)
-    if (match === null) continue
-    const name = match[1] ?? ''
-    const description = (match[2] ?? '').trim()
-    entries.push(description.length > 0 ? `- ${name} — ${description}` : `- ${name}`)
-  }
-  return entries.length > 0 ? entries.join('\n') : '(暂无记忆)'
+  return indexText.trim() || '(暂无记忆)'
 }
 
 export function registerPrompt(ctx: Context, scope: WorkspaceScope): void {

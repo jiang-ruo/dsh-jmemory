@@ -18,11 +18,12 @@ export function atomicWriteFile(filePath: string, text: string): void {
   fs.renameSync(tmp, filePath)
 }
 
-// MEMORY.md 不存在时先建一个带标题的空索引：readIndex/updateIndex 总要有个文件可写。
+// MEMORY.md 不存在时先建一个空索引：readIndex/updateIndex 总要有个文件可写。
+// 故意不写标题——索引内容会原样进模型上下文，多余的标题行只是噪音。
 export function ensureMemoryDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
   if (!fs.existsSync(path.join(dir, MEMORY_FILE))) {
-    atomicWriteFile(path.join(dir, MEMORY_FILE), '# Memory index\n\n')
+    atomicWriteFile(path.join(dir, MEMORY_FILE), '')
   }
 }
 

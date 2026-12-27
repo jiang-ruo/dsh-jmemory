@@ -62,7 +62,7 @@ test('upsert writes a slug file and a MEMORY.md line; readMemories reads it back
   assert.match(text, /^---\nname: pnpm-only\n/)
   assert.match(text, /metadata:\n  type: project/)
 
-  assert.match(readIndex(dir), /- \[pnpm-only\]\(pnpm-only\.md\) — 这个项目统一用 pnpm 管理依赖/)
+  assert.match(readIndex(dir), /- \[pnpm-only\] — 这个项目统一用 pnpm 管理依赖/)
 
   const items = readMemories(dir)
   assert.equal(items.length, 1)
@@ -76,10 +76,28 @@ test('upsert with the same name updates in place (no duplicate index lines)', ()
   ensureMemoryDir(dir)
   upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'first' })
   upsertMemory(dir, { name: 'a', description: 'two', type: 'user', content: 'second' })
-  const lines = readIndex(dir).split('\n').filter((l) => l.includes('](a.md)'))
+  const lines = readIndex(dir).split('\n').filter((l) => l.includes('[a]'))
   assert.equal(lines.length, 1)
   assert.match(lines[0], /two/)
   assert.equal(readMemories(dir)[0].content, 'second')
+})
+
+// 旧版索引行带文件名（`- [a](a.md) — …`）：再保存一次就应就地升级成新格式，且不产生重复行。
+test('legacy index line with filename is upgraded on save', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  fs.writeFileSync(path.join(dir, 'MEMORY.md'), '- [a](a.md) — old\n')
+  upsertMemory(dir, { name: 'a', description: 'new', type: 'user', content: 'x' })
+  assert.equal(readIndex(dir).trim(), '- [a] — new')
+})
+
+// 连续保存不同记忆时，索引行之间不能夹空行（否则每个条目都会多占一行上下文）。
+test('consecutive saves keep one entry per line', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'x' })
+  upsertMemory(dir, { name: 'b', description: 'two', type: 'user', content: 'y' })
+  assert.equal(readIndex(dir).trim(), '- [a] — one\n- [b] — two')
 })
 
 // ---- 校验与上限 ----
@@ -110,6 +128,6 @@ test('delete removes the file and its index line', () => {
   upsertMemory(dir, { name: 'x', description: 'd', type: 'user', content: 'c' })
   deleteMemory(dir, 'x')
   assert.equal(fs.existsSync(path.join(dir, 'x.md')), false)
-  assert.equal(readIndex(dir).includes('](x.md)'), false)
+  assert.equal(readIndex(dir).includes('[x]'), false)
   assert.equal(readMemories(dir).length, 0)
 })
