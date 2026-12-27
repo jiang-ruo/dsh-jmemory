@@ -1,6 +1,6 @@
 {
   "name": "dsh-jmemory",
-  "version": "0.0.7",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "zcode-style file memory for DSH: per-workspace Markdown memory files + MEMORY.md index, prompt section, memory_save/memory_delete tools, and two web UI entries.",

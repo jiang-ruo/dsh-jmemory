@@ -1,6 +1,7 @@
 // dsh-jmemory web client —— 由 build.mjs 从 src/client 构建生成，请勿直接编辑。
+"use strict";
 (() => {
-  // src/client/api.js
+  // src/client/api.ts
   var PLUGIN_NAME = "dsh-jmemory";
   var API = "/" + PLUGIN_NAME + "/api";
   async function requestJson(pathname, options) {
@@ -23,7 +24,7 @@
     }
   }
 
-  // src/client/components/memory.jsx
+  // src/client/components/memory.tsx
   function createMemoryComponents(React) {
     const h = React.createElement;
     const { useState, useEffect } = React;
@@ -134,7 +135,7 @@
   // src/client/styles.css
   var styles_default = '\n.dsmem-page { height: 100%; overflow: auto; box-sizing: border-box; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); }\n.dsmem-container { max-width: 920px; margin: 0 auto; padding: 30px 28px 60px; display: flex; flex-direction: column; gap: 18px; }\n.dsmem-conv-container { padding: 18px 18px 40px; display: flex; flex-direction: column; gap: 14px; }\n.dsmem-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }\n.dsmem-title { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; }\n.dsmem-title-sm { font-size: 18px; }\n.dsmem-sub { margin-top: 6px; font-size: 13px; color: var(--dsw-alias-label-secondary); }\n.dsmem-layout { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.dsmem-select { font: inherit; font-size: 12px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; padding: 5px 8px; }\n.dsmem-ws { border: 1px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--dsw-alias-bg-layer-1); overflow: hidden; }\n.dsmem-ws-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--dsw-alias-border-l1); }\n.dsmem-ws-title { font-size: 13px; font-weight: 600; }\n.dsmem-ws-count { margin-left: auto; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.dsmem-ws-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }\n.dsmem-card { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); transition: border-color .15s ease, box-shadow .15s ease; }\n.dsmem-card:hover { border-color: var(--dsw-alias-border-l2); }\n.dsmem-card[data-open="true"] { border-color: var(--dsw-alias-border-l2); box-shadow: 0 1px 4px rgba(0, 0, 0, .08); }\n.dsmem-card-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; user-select: none; }\n.dsmem-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dsw-alias-label-secondary); opacity: .5; }\n.dsmem-dot[data-type="user"] { background: var(--dsw-alias-brand-primary); opacity: 1; }\n.dsmem-dot[data-type="feedback"] { background: var(--dsw-alias-state-warn-primary); opacity: 1; }\n.dsmem-dot[data-type="project"] { background: var(--dsw-alias-state-success-primary); opacity: 1; }\n.dsmem-dot[data-type="reference"] { background: var(--dsw-alias-state-idle-primary); opacity: 1; }\n.dsmem-name { font-size: 13px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; }\n.dsmem-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; opacity: .8; }\n.dsmem-badge { flex: none; font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); white-space: nowrap; }\n.dsmem-caret { flex: none; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.dsmem-card-body { border-top: 1px solid var(--dsw-alias-border-l1); padding: 12px; display: flex; flex-direction: column; gap: 8px; }\n.dsmem-file { font-size: 11px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--dsw-alias-label-secondary); }\n.dsmem-textarea { width: 100%; box-sizing: border-box; min-height: 110px; resize: vertical; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 1.6; padding: 10px 12px; outline: none; }\n.dsmem-textarea:focus { border-color: var(--dsw-alias-brand-primary); }\n.dsmem-actions { display: flex; align-items: center; gap: 8px; }\n.dsmem-btn { border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer; }\n.dsmem-btn:hover { border-color: var(--dsw-alias-border-l2); }\n.dsmem-btn:disabled { opacity: .5; cursor: default; }\n.dsmem-btn-primary { border-color: transparent; background: var(--dsw-alias-brand-primary); color: #fff; }\n.dsmem-btn-danger { border-color: transparent; background: transparent; color: var(--dsw-alias-state-error-primary); }\n.dsmem-btn-danger:hover { border-color: var(--dsw-alias-state-error-primary); }\n.dsmem-msg { font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.dsmem-msg-error { color: var(--dsw-alias-state-error-primary); }\n.dsmem-empty { border: 1px dashed var(--dsw-alias-border-l2); border-radius: 14px; padding: 40px 20px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px; }\n.dsmem-empty-title { font-size: 15px; font-weight: 600; color: var(--dsw-alias-label-primary); margin-bottom: 6px; }\n';
 
-  // src/client/components/workspace.jsx
+  // src/client/components/workspace.tsx
   function createWorkspaceComponents(React, memory) {
     const h = React.createElement;
     const { useState, useEffect, useCallback, useMemo } = React;
@@ -221,7 +222,7 @@
     return { LayoutSelect, WorkspaceSection, AllWorkspacePage };
   }
 
-  // src/client/components/conversation.jsx
+  // src/client/components/conversation.tsx
   function createConversationView(React, memory) {
     const h = React.createElement;
     const { useState, useEffect, useCallback } = React;
@@ -249,7 +250,7 @@
     return { CurrentWorkspaceView };
   }
 
-  // src/client/index.jsx
+  // src/client/index.tsx
   window.__ModuleLoader__.load({
     id: PLUGIN_NAME,
     factory(require2) {
