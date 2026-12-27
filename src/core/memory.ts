@@ -2,7 +2,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { MEMORY_FILE, MEMORY_TYPES, MAX_INDEX_CHARS, NAME_PATTERN } from './constants'
+import { MEMORY_FILE, MEMORY_TYPES, MAX_INDEX_CHARS, MAX_MEMORY_CHARS, NAME_PATTERN } from './constants'
 import { atomicWriteFile, ensureMemoryDir, readIndex } from './files'
 
 /** 一条记忆的 frontmatter 解析结果；缺哪个字段就是 null。 */
@@ -36,6 +36,12 @@ export interface SavedMemory {
   description: string
   type: string
   file: string
+  /** 写入后的索引版本号；内容没变时保持不变。 */
+  version: number
+  /** 这次调用是否真的改了东西（描述 / 类型 / 正文任一变化）。 */
+  changed: boolean
+  /** 正文变了但摘要没变——调用方可据此提醒模型确认摘要。 */
+  summaryStale: boolean
 }
 
 /** deleteMemory 的结果。 */
@@ -71,10 +77,11 @@ export function parseMemoryFile(text: string): ParsedMemoryFile {
   return { name, description, type, content: (m[2] ?? '').replace(/^\r?\n/, '') }
 }
 
-// 索引行直接写成给模型看的样子：`- [name] — 摘要`。链接语法保留，让模型一眼认出这是条目名；
+// 索引行直接写成给模型看的样子：`- [name][vN] — 摘要`。链接语法保留，让模型一眼认出这是条目名；
 // 不带文件名，索引内容可以原样进提示词，读取时不需要再加工。
-export function renderIndexLine(name: string, description: string): string {
-  return `- [${name}] — ${description}`
+// 版本号让「正文改了、摘要没改」也能体现为索引文本变化，其它会话才会收到更新。
+export function renderIndexLine(name: string, description: string, version: number): string {
+  return `- [${name}][v${version}] — ${description}`
 }
 
 // 只收 .md 且跳过 MEMORY.md（索引不算记忆）；frontmatter 缺 name 时退回文件名；
@@ -118,6 +125,12 @@ export function readMemory(dir: string, name: unknown): MemoryRecord {
   return found
 }
 
+// 从索引行里取某条记忆的版本号；没有这一行、或旧行没有版本号，都算 0。
+function indexVersion(indexText: string, name: string): number {
+  const match = new RegExp(`^-\\s*\\[${name}\\]\\[v(\\d+)\\]`, 'm').exec(indexText)
+  return match === null ? 0 : Number(match[1])
+}
+
 // 用行首的 `- [name]` 作为匹配键，命中就原地替换那一行，保证同名更新不会产生重复索引行；
 // 找不到才追加。这样旧格式（`- [name](name.md) — …`）在下次保存时也会被就地升级成新格式。
 function updateIndex(indexText: string, line: string, name: string): string {
@@ -132,7 +145,11 @@ function updateIndex(indexText: string, line: string, name: string): string {
       break
     }
   }
-  if (!found) lines.push(line)
+  if (!found) {
+    // 追加时分两种间距：紧跟标题要空一行，两条条目之间不空。
+    if ((lines[lines.length - 1] ?? '').startsWith('#')) lines.push('')
+    lines.push(line)
+  }
   return lines.length > 0 ? `${lines.join('\n')}\n` : ''
 }
 
@@ -153,11 +170,29 @@ export function upsertMemory(dir: string, input: MemoryInput | null | undefined)
   }
   const content = String((input && input.content) || '').trim()
   if (!content) throw new Error('content 不能为空')
+  if ([...content].length > MAX_MEMORY_CHARS) {
+    throw new Error(`单条记忆不超过 ${MAX_MEMORY_CHARS} 字符；内容太多请拆成多条记忆，或精简到只保留不显而易见的部分。`)
+  }
 
   const file = `${name}.md`
-  const nextIndex = updateIndex(readIndex(dir), renderIndexLine(name, description), name)
-  const chars = [...nextIndex].length
-  if (chars > MAX_INDEX_CHARS) {
+  const indexText = readIndex(dir)
+  const previous = readMemories(dir).find((memory) => memory.name === name)
+  // 正文、摘要、类型三者都没变就不动版本、也不重写文件：否则每次重复保存都会让所有会话
+  // 收到一次「其实没变」的索引更新。
+  const bodyChanged = previous === undefined || previous.content !== content
+  const descriptionChanged = previous === undefined || previous.description !== description
+  const typeChanged = previous === undefined || previous.type !== type
+  const changed = bodyChanged || descriptionChanged || typeChanged
+
+  const currentVersion = indexVersion(indexText, name)
+  const version = currentVersion === 0 ? 1 : changed ? currentVersion + 1 : currentVersion
+
+  if (currentVersion !== 0 && !changed) {
+    return { name, description, type, file, version, changed: false, summaryStale: false }
+  }
+
+  const nextIndex = updateIndex(indexText, renderIndexLine(name, description, version), name)
+  if ([...nextIndex].length > MAX_INDEX_CHARS) {
     throw new Error('记忆过长，请删除过期条目或合理精简摘要条目。')
   }
 
@@ -176,7 +211,7 @@ export function upsertMemory(dir: string, input: MemoryInput | null | undefined)
   ensureMemoryDir(dir)
   atomicWriteFile(path.join(dir, file), text)
   atomicWriteFile(path.join(dir, MEMORY_FILE), nextIndex)
-  return { name, description, type, file }
+  return { name, description, type, file, version, changed, summaryStale: bodyChanged && !descriptionChanged }
 }
 
 // 只有索引里确实有这一行时才重写 MEMORY.md，避免无谓的写入。

@@ -17,6 +17,10 @@ export const PLUGIN_NAME: string = (() => {
 })()
 
 export const MAX_INDEX_CHARS = 25000
+// 单条记忆正文上限：一条记忆应该只承载一个事实，写得再长就该拆条。
+export const MAX_MEMORY_CHARS = 5000
 export const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference']
 export const MEMORY_FILE = 'MEMORY.md'
+/** 索引文件首行标题：让读到的模型知道下面是记忆摘要，而不是别的列表。 */
+export const MEMORY_TITLE = '# 记忆摘要'
 export const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/

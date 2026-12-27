@@ -62,7 +62,7 @@ test('upsert writes a slug file and a MEMORY.md line; readMemories reads it back
   assert.match(text, /^---\nname: pnpm-only\n/)
   assert.match(text, /metadata:\n  type: project/)
 
-  assert.match(readIndex(dir), /- \[pnpm-only\] — 这个项目统一用 pnpm 管理依赖/)
+  assert.match(readIndex(dir), /- \[pnpm-only\]\[v1\] — 这个项目统一用 pnpm 管理依赖/)
 
   const items = readMemories(dir)
   assert.equal(items.length, 1)
@@ -78,7 +78,7 @@ test('upsert with the same name updates in place (no duplicate index lines)', ()
   upsertMemory(dir, { name: 'a', description: 'two', type: 'user', content: 'second' })
   const lines = readIndex(dir).split('\n').filter((l) => l.includes('[a]'))
   assert.equal(lines.length, 1)
-  assert.match(lines[0], /two/)
+  assert.equal(lines[0], '- [a][v2] — two')
   assert.equal(readMemories(dir)[0].content, 'second')
 })
 
@@ -86,9 +86,9 @@ test('upsert with the same name updates in place (no duplicate index lines)', ()
 test('legacy index line with filename is upgraded on save', () => {
   const dir = path.join(tmpRoot(), 'memory')
   ensureMemoryDir(dir)
-  fs.writeFileSync(path.join(dir, 'MEMORY.md'), '- [a](a.md) — old\n')
+  fs.writeFileSync(path.join(dir, 'MEMORY.md'), '## 记忆摘要\n\n- [a](a.md) — old\n')
   upsertMemory(dir, { name: 'a', description: 'new', type: 'user', content: 'x' })
-  assert.equal(readIndex(dir).trim(), '- [a] — new')
+  assert.equal(readIndex(dir).trim(), '## 记忆摘要\n\n- [a][v1] — new')
 })
 
 // 连续保存不同记忆时，索引行之间不能夹空行（否则每个条目都会多占一行上下文）。
@@ -97,7 +97,35 @@ test('consecutive saves keep one entry per line', () => {
   ensureMemoryDir(dir)
   upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'x' })
   upsertMemory(dir, { name: 'b', description: 'two', type: 'user', content: 'y' })
-  assert.equal(readIndex(dir).trim(), '- [a] — one\n- [b] — two')
+  assert.equal(readIndex(dir).trim(), '## 记忆摘要\n\n- [a][v1] — one\n- [b][v1] — two')
+})
+
+// 版本号只在真的有变化时递增；正文变了而摘要没变要能被调用方看出来。
+test('version bumps only on real change; body-only change marks the summary stale', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  const first = upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'x' })
+  assert.equal(first.version, 1)
+  assert.equal(first.changed, true)
+
+  const repeat = upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'x' })
+  assert.equal(repeat.version, 1)
+  assert.equal(repeat.changed, false)
+
+  const bodyOnly = upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'y' })
+  assert.equal(bodyOnly.version, 2)
+  assert.equal(bodyOnly.summaryStale, true)
+  assert.equal(readIndex(dir).trim(), '## 记忆摘要\n\n- [a][v2] — one')
+})
+
+// 单条正文上限：超过 5000 字符直接拒绝，提示拆条。
+test('content longer than 5000 chars is rejected', () => {
+  const dir = path.join(tmpRoot(), 'memory')
+  ensureMemoryDir(dir)
+  assert.throws(
+    () => upsertMemory(dir, { name: 'big', description: 'd', type: 'user', content: 'x'.repeat(5001) }),
+    /5000/,
+  )
 })
 
 // ---- 校验与上限 ----

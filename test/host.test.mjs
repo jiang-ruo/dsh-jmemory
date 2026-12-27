@@ -145,6 +145,32 @@ test('memory_save tool writes into the current workspace dir; memory_delete remo
   assert.equal(readMemories(dir).length, 0)
 })
 
+// ---- memory_save：版本号与摘要提醒 ----
+test('memory_save reports version, stale summary, and no-op saves', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
+  const cwd = path.join(root, 'ws')
+  fs.mkdirSync(cwd, { recursive: true })
+  const { ctx, rec } = harness(cwd)
+  apply(ctx, { root })
+  writeSettings(root, { layout: 'unified' })
+
+  const save = rec.tools.find((t) => t.name === 'memory_save')
+  const exec = { agent: { id: 's1' } }
+  const body = { name: 'p', description: 'd1', type: 'project', content: 'c1' }
+
+  assert.match(await save.execute(body, exec), /v1/)
+
+  // 只改正文：版本 +1，并提醒摘要可能过时。
+  const stale = await save.execute({ ...body, content: 'c2' }, exec)
+  assert.match(stale, /v2/)
+  assert.match(stale, /正文变了但摘要没变/)
+
+  // 完全相同：不升版本，也不写入。
+  const same = await save.execute({ ...body, content: 'c2' }, exec)
+  assert.match(same, /没有变化/)
+  assert.match(same, /v2/)
+})
+
 // ---- memory_read ----
 test('memory_read returns the stored memory with its metadata; unknown name throws', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))

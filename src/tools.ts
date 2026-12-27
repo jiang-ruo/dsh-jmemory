@@ -16,7 +16,7 @@ const textBlock = (value: unknown): ContentBlock[] => [
 export function registerTools(ctx: Context, scope: WorkspaceScope): void {
   ctx.effect(() => ctx.tools.register({
     name: 'memory_read',
-    description: '读取一条基于文件的持久记忆的完整正文（按 name 精确匹配，name 取自 MEMORY.md 索引）。',
+    description: '读取一条基于文件的持久记忆的完整正文（按 name 精确匹配，name 取自记忆索引索引）。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -51,7 +51,10 @@ export function registerTools(ctx: Context, scope: WorkspaceScope): void {
       required: ['name', 'description', 'type', 'content'],
       properties: {
         name: { type: 'string', description: '短小写-连字符-slug，例如 pnpm-only' },
-        description: { type: 'string', description: '一行摘要，用于判断相关性' },
+        description: {
+          type: 'string',
+          description: '一行摘要，用于判断相关性；正文有变化时一并更新摘要，使它概括当前正文',
+        },
         type: {
           type: 'string',
           enum: ['user', 'feedback', 'project', 'reference'],
@@ -63,7 +66,8 @@ export function registerTools(ctx: Context, scope: WorkspaceScope): void {
         content: {
           type: 'string',
           description:
-            '记忆正文；feedback / project 类型在其后附 **Why:**（为什么）和 **How to apply:**（如何应用）两行；' +
+            '记忆正文，单条不超过 5000 字符（太多就拆成多条）；' +
+            'feedback / project 类型在其后附 **Why:**（为什么）和 **How to apply:**（如何应用）两行；' +
             '可用 [[name]] 链接相关记忆',
         },
       },
@@ -76,7 +80,9 @@ export function registerTools(ctx: Context, scope: WorkspaceScope): void {
       const cwd = scope.cwdForExecution(exec)
       const dir = scope.dirForCwd(cwd)
       const saved = upsertMemory(dir, args as MemoryInput)
-      return `已保存记忆 ${saved.name}（${saved.type}）：${saved.file}`
+      if (!saved.changed) return `记忆 ${saved.name} 内容没有变化（v${saved.version}），未写入。`
+      const text = `已保存记忆 ${saved.name}（${saved.type}，v${saved.version}）。`
+      return saved.summaryStale ? `${text}\n注意：正文变了但摘要没变，确认摘要是否仍然准确。` : text
     },
   }))
 

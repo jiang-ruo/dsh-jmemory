@@ -2,7 +2,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { MEMORY_FILE } from './constants'
+import { MEMORY_FILE, MEMORY_TITLE } from './constants'
 
 // -------------------------------------------------------------- 原子写入 ---
 // 先写同目录临时文件再 rename：rename 是原子操作，读取者要么看到旧文件、要么看到
@@ -18,12 +18,12 @@ export function atomicWriteFile(filePath: string, text: string): void {
   fs.renameSync(tmp, filePath)
 }
 
-// MEMORY.md 不存在时先建一个空索引：readIndex/updateIndex 总要有个文件可写。
-// 故意不写标题——索引内容会原样进模型上下文，多余的标题行只是噪音。
+// MEMORY.md 不存在时先建一个只有标题的索引：readIndex/updateIndex 总要有个文件可写，
+// 而标题会随索引一起进模型上下文，告诉它这是一份记忆摘要。
 export function ensureMemoryDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
   if (!fs.existsSync(path.join(dir, MEMORY_FILE))) {
-    atomicWriteFile(path.join(dir, MEMORY_FILE), '')
+    atomicWriteFile(path.join(dir, MEMORY_FILE), `${MEMORY_TITLE}\n`)
   }
 }
 
