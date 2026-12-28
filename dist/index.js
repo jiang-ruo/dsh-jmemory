@@ -18,7 +18,7 @@ var MAX_INDEX_CHARS = 25e3;
 var MAX_MEMORY_CHARS = 5e3;
 var MEMORY_TYPES = ["user", "feedback", "project", "reference"];
 var MEMORY_FILE = "MEMORY.md";
-var MEMORY_TITLE = "## 记忆摘要";
+var MEMORY_TITLE = "# 记忆摘要";
 var NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 // src/http.ts
@@ -267,23 +267,29 @@ async function readJsonBody(req) {
 }
 function state(scope) {
   const layout = scope.layout();
-  const workspaces = scope.all().map((w) => ({
-    id: w.id,
-    title: w.title,
-    path: w.path,
-    projectId: projectIdForPath(w.path),
-    count: readMemories(memoryDirFor(scope.root, layout, w.path)).length
-  }));
+  const workspaces = scope.all().flatMap((w) => {
+    const dir = scope.directoryOf(w);
+    if (dir === null) return [];
+    return [{
+      id: w.id,
+      title: w.title,
+      path: dir,
+      projectId: projectIdForPath(dir),
+      count: readMemories(memoryDirFor(scope.root, layout, dir)).length
+    }];
+  });
   return { layout, root: scope.root, workspaces };
 }
 function itemsForWorkspace(scope, w) {
   const layout = scope.layout();
-  const dir = memoryDirFor(scope.root, layout, w.path);
+  const workspaceDir = scope.directoryOf(w);
+  if (workspaceDir === null) return [];
+  const dir = memoryDirFor(scope.root, layout, workspaceDir);
   return readMemories(dir).map((m) => ({
     ...m,
     workspaceId: w.id,
     workspaceTitle: w.title,
-    projectId: projectIdForPath(w.path)
+    projectId: projectIdForPath(workspaceDir)
   }));
 }
 function memoriesFor(scope, searchParams) {
@@ -316,7 +322,8 @@ function dirForSaveBody(scope, body) {
   const layout = scope.layout();
   if (body && body.workspaceId) {
     const w = scope.findById(body.workspaceId);
-    if (w) return memoryDirFor(scope.root, layout, w.path);
+    const dir = w ? scope.directoryOf(w) : null;
+    if (dir) return memoryDirFor(scope.root, layout, dir);
   }
   if (body && body.sessionId) {
     const cwd = scope.cwdForSession(body.sessionId);
@@ -354,7 +361,9 @@ async function handleRequest(scope, req, res) {
       if (body && body.workspaceId) {
         const w = scope.findById(body.workspaceId);
         if (!w) throw new Error("找不到对应的工作区");
-        dir = memoryDirFor(scope.root, layout, w.path);
+        const workspaceDir = scope.directoryOf(w);
+        if (!workspaceDir) throw new Error("读不到该工作区的目录");
+        dir = memoryDirFor(scope.root, layout, workspaceDir);
       } else if (body && body.sessionId) {
         const cwd = scope.cwdForSession(body.sessionId);
         if (!cwd) throw new Error("找不到当前工作区");
@@ -419,9 +428,10 @@ function registerPrompt(ctx, scope) {
       interpolate: false,
       text(ac) {
         const session = ac && ac.session;
-        const cwd = session && session.header ? session.header.cwd : null;
-        if (!session || !cwd) return "";
-        scope.rememberCwd(session.id, cwd);
+        const headerCwd = session && session.header ? session.header.cwd : null;
+        if (!session || !headerCwd) return "";
+        scope.rememberCwd(session.id, headerCwd);
+        const cwd = scope.cwdForSession(session.id) ?? headerCwd;
         const dir = scope.dirForCwd(cwd);
         ensureMemoryDir(dir);
         return buildMemoryIndex(readIndex(dir));
@@ -437,7 +447,7 @@ var textBlock = (value) => [
 function registerTools(ctx, scope) {
   ctx.effect(() => ctx.tools.register({
     name: "memory_read",
-    description: "读取一条基于文件的持久记忆的完整正文（按 name 精确匹配，name 取自 MEMORY.md 索引）。",
+    description: "读取一条基于文件的持久记忆的完整正文（按 name 精确匹配，name 取自记忆索引索引）。",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -537,9 +547,19 @@ function createWorkspaceScope({ root, registry, cwdBySession }) {
       (w) => Array.isArray(w.sessionIds) && w.sessionIds.map(String).includes(String(sessionId))
     );
   }
+  function directoryOf(workspace) {
+    try {
+      return registry.environments.mainDirectory(workspace.defaultEnvironmentId);
+    } catch {
+      return null;
+    }
+  }
   function cwdForSession(sessionId) {
     const ws = findBySession(sessionId);
-    if (ws) return ws.path;
+    if (ws) {
+      const dir = directoryOf(ws);
+      if (dir) return dir;
+    }
     const cached = cwdBySession.get(String(sessionId));
     if (cached) return cached;
     return null;
@@ -560,7 +580,18 @@ function createWorkspaceScope({ root, registry, cwdBySession }) {
   function rememberCwd(sessionId, cwd) {
     cwdBySession.set(String(sessionId), cwd);
   }
-  return { root, rememberCwd, layout, all, findById, findBySession, cwdForSession, cwdForExecution, dirForCwd };
+  return {
+    root,
+    rememberCwd,
+    layout,
+    all,
+    findById,
+    findBySession,
+    directoryOf,
+    cwdForSession,
+    cwdForExecution,
+    dirForCwd
+  };
 }
 
 // src/index.ts

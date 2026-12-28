@@ -66,9 +66,11 @@ export function registerPrompt(ctx: Context, scope: WorkspaceScope): void {
       interpolate: false,
       text(ac) {
         const session = ac && ac.session
-        const cwd = session && session.header ? session.header.cwd : null
-        if (!session || !cwd) return ''
-        scope.rememberCwd(session.id, cwd)
+        const headerCwd = session && session.header ? session.header.cwd : null
+        if (!session || !headerCwd) return ''
+        scope.rememberCwd(session.id, headerCwd)
+        // 记忆按工作区归属：会话的主目录是子目录时，仍读该工作区那一份记忆。
+        const cwd = scope.cwdForSession(session.id) ?? headerCwd
         const dir = scope.dirForCwd(cwd)
         ensureMemoryDir(dir)
         return buildMemoryIndex(readIndex(dir))

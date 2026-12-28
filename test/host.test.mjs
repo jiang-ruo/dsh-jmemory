@@ -36,7 +36,13 @@ function harness(cwd) {
     },
     workspaceRegistry: {
       list() {
-        return [{ id: 'w1', title: 'Workspace', path: cwd, sessionIds: ['s1'] }]
+        return [{ id: 'w1', title: 'Workspace', defaultEnvironmentId: 'e1', sessionIds: ['s1'] }]
+      },
+      environments: {
+        mainDirectory(id) {
+          if (id !== 'e1') throw new Error('unknown environment')
+          return cwd
+        },
       },
     },
     webServer: {
@@ -232,4 +238,30 @@ test('http api: state, memories, save, layout', async () => {
 
   const badOpen = await callRoute(rec.route, BASE + '/open', 'POST', {})
   assert.equal(badOpen.status, 400)
+})
+
+// ---- 记忆按工作区归属 ----
+test('a session in a subdirectory reads the workspace memory', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
+  const cwd = path.join(root, 'ws')
+  const sub = path.join(cwd, 'packages', 'app')
+  fs.mkdirSync(sub, { recursive: true })
+  const { ctx, rec } = harness(cwd)
+  apply(ctx, { root })
+  writeSettings(root, { layout: 'unified' })
+
+  const BASE = 'http://localhost/' + PLUGIN_NAME + '/api'
+  await callRoute(rec.route, BASE + '/save', 'POST', { workspaceId: 'w1', name: 'x', description: 'd', type: 'user', content: 'c' })
+
+  // 工作目录在子目录里，也读到同一个工作区的记忆。
+  const index = rec.sections.find((s) => s.name === `${PLUGIN_NAME}:index`)
+  assert.match(index.text({ session: { id: 's1', header: { cwd: sub } } }), /x/)
+
+  const save = rec.tools.find((t) => t.name === 'memory_save')
+  const exec = { agent: { id: 's1' } }
+  await save.execute({ name: 'y', description: 'd2', type: 'user', content: 'c2' }, exec)
+
+  // 两条都落在工作区主目录那一份记忆里。
+  assert.deepEqual(readMemories(memoryDirFor(root, 'unified', cwd)).map((m) => m.name).sort(), ['x', 'y'])
+  assert.equal(readMemories(memoryDirFor(root, 'unified', sub)).length, 0)
 })

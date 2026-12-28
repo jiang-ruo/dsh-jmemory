@@ -49,24 +49,31 @@ async function readJsonBody(req: IncomingMessage): Promise<ApiBody> {
 // ------------------------------------------------------------ 状态与查询 ---
 function state(scope: WorkspaceScope) {
   const layout = scope.layout()
-  const workspaces = scope.all().map((w) => ({
-    id: w.id,
-    title: w.title,
-    path: w.path,
-    projectId: projectIdForPath(w.path),
-    count: readMemories(memoryDirFor(scope.root, layout, w.path)).length,
-  }))
+  // 记忆目录按工作区的主目录算；环境读不到的工作区（注册表不一致）先跳过。
+  const workspaces = scope.all().flatMap((w) => {
+    const dir = scope.directoryOf(w)
+    if (dir === null) return []
+    return [{
+      id: w.id,
+      title: w.title,
+      path: dir,
+      projectId: projectIdForPath(dir),
+      count: readMemories(memoryDirFor(scope.root, layout, dir)).length,
+    }]
+  })
   return { layout, root: scope.root, workspaces }
 }
 
 function itemsForWorkspace(scope: WorkspaceScope, w: Workspace) {
   const layout = scope.layout()
-  const dir = memoryDirFor(scope.root, layout, w.path)
+  const workspaceDir = scope.directoryOf(w)
+  if (workspaceDir === null) return []
+  const dir = memoryDirFor(scope.root, layout, workspaceDir)
   return readMemories(dir).map((m) => ({
     ...m,
     workspaceId: w.id,
     workspaceTitle: w.title,
-    projectId: projectIdForPath(w.path),
+    projectId: projectIdForPath(workspaceDir),
   }))
 }
 
@@ -103,7 +110,8 @@ function dirForSaveBody(scope: WorkspaceScope, body: ApiBody): string {
   const layout = scope.layout()
   if (body && body.workspaceId) {
     const w = scope.findById(body.workspaceId)
-    if (w) return memoryDirFor(scope.root, layout, w.path)
+    const dir = w ? scope.directoryOf(w) : null
+    if (dir) return memoryDirFor(scope.root, layout, dir)
   }
   if (body && body.sessionId) {
     const cwd = scope.cwdForSession(body.sessionId)
@@ -144,7 +152,9 @@ async function handleRequest(scope: WorkspaceScope, req: IncomingMessage, res: S
       if (body && body.workspaceId) {
         const w = scope.findById(body.workspaceId)
         if (!w) throw new Error('找不到对应的工作区')
-        dir = memoryDirFor(scope.root, layout, w.path)
+        const workspaceDir = scope.directoryOf(w)
+        if (!workspaceDir) throw new Error('读不到该工作区的目录')
+        dir = memoryDirFor(scope.root, layout, workspaceDir)
       } else if (body && body.sessionId) {
         const cwd = scope.cwdForSession(body.sessionId)
         if (!cwd) throw new Error('找不到当前工作区')

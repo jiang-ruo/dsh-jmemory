@@ -28,6 +28,11 @@ export interface WorkspaceScope {
   all(): Workspace[]
   findById(id: string): Workspace | undefined
   findBySession(sessionId: string): Workspace | undefined
+  /**
+   * 工作区的主目录。记忆按工作区归属，不按目录归属：会话在主目录还是任一子目录，
+   * 都落到同一份记忆上。环境读不到时返回 null。
+   */
+  directoryOf(workspace: Workspace): string | null
   cwdForSession(sessionId: string): string | null
   cwdForExecution(exec: ToolRunContext): string
   dirForCwd(cwd: string): string
@@ -53,9 +58,21 @@ export function createWorkspaceScope({ root, registry, cwdBySession }: Workspace
     )
   }
 
+  // DSH 0.4 起工作区不再自带 path：目录由它拥有的默认环境给出。
+  function directoryOf(workspace: Workspace): string | null {
+    try {
+      return registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+    } catch {
+      return null
+    }
+  }
+
   function cwdForSession(sessionId: string): string | null {
     const ws = findBySession(sessionId)
-    if (ws) return ws.path
+    if (ws) {
+      const dir = directoryOf(ws)
+      if (dir) return dir
+    }
     const cached = cwdBySession.get(String(sessionId))
     if (cached) return cached
     return null
@@ -82,5 +99,16 @@ export function createWorkspaceScope({ root, registry, cwdBySession }: Workspace
     cwdBySession.set(String(sessionId), cwd)
   }
 
-  return { root, rememberCwd, layout, all, findById, findBySession, cwdForSession, cwdForExecution, dirForCwd }
+  return {
+    root,
+    rememberCwd,
+    layout,
+    all,
+    findById,
+    findBySession,
+    directoryOf,
+    cwdForSession,
+    cwdForExecution,
+    dirForCwd,
+  }
 }
