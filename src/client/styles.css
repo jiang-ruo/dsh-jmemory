@@ -23,6 +23,7 @@
 .dsmem-dot[data-type="project"] { background: var(--dsw-alias-state-success-primary); opacity: 1; }
 .dsmem-dot[data-type="reference"] { background: var(--dsw-alias-state-idle-primary); opacity: 1; }
 .dsmem-name { font-size: 13px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; }
+.dsmem-time { flex: none; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
 .dsmem-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; opacity: .8; }
 .dsmem-badge { flex: none; font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); white-space: nowrap; }
 .dsmem-caret { flex: none; font-size: 12px; color: var(--dsw-alias-label-secondary); }

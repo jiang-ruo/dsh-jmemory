@@ -16,6 +16,8 @@ export interface MemoryItem {
   type: string
   file: string
   content: string
+  /** 最后更新时间（`YYYY-MM-DD HH:mm`）；索引行里没有时为空串。 */
+  updated: string
   workspaceId: string | null
   workspaceTitle?: string
   projectId?: string
@@ -142,6 +144,7 @@ export function createMemoryComponents(React: typeof ReactTypes) {
         >
           <span className="dsmem-dot" data-type={item.type || ''} />
           <span className="dsmem-name">{item.name}</span>
+          {item.updated ? <span className="dsmem-time">[{item.updated}]</span> : null}
           <span className="dsmem-desc">{item.description || '（无摘要）'}</span>
           <span className="dsmem-badge">{TYPE_LABEL[item.type] || item.type || '未知'}</span>
           <span className="dsmem-caret">{open ? '▴' : '▾'}</span>

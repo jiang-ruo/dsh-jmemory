@@ -151,8 +151,8 @@ test('memory_save tool writes into the current workspace dir; memory_delete remo
   assert.equal(readMemories(dir).length, 0)
 })
 
-// ---- memory_save：版本号与摘要提醒 ----
-test('memory_save reports version, stale summary, and no-op saves', async () => {
+// ---- memory_save：回执只有一句 ----
+test('memory_save always answers with the saved name', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-host-'))
   const cwd = path.join(root, 'ws')
   fs.mkdirSync(cwd, { recursive: true })
@@ -164,17 +164,13 @@ test('memory_save reports version, stale summary, and no-op saves', async () => 
   const exec = { agent: { id: 's1' } }
   const body = { name: 'p', description: 'd1', type: 'project', content: 'c1' }
 
-  assert.match(await save.execute(body, exec), /v1/)
+  assert.equal(await save.execute(body, exec), '已保存记忆 p')
 
-  // 只改正文：版本 +1，并提醒摘要可能过时。
-  const stale = await save.execute({ ...body, content: 'c2' }, exec)
-  assert.match(stale, /v2/)
-  assert.match(stale, /正文变了但摘要没变/)
+  // 只改正文：回执不变，不额外提醒。
+  assert.equal(await save.execute({ ...body, content: 'c2' }, exec), '已保存记忆 p')
 
-  // 完全相同：不升版本，也不写入。
-  const same = await save.execute({ ...body, content: 'c2' }, exec)
-  assert.match(same, /没有变化/)
-  assert.match(same, /v2/)
+  // 完全相同：没写文件，但也不算失败。
+  assert.equal(await save.execute({ ...body, content: 'c2' }, exec), '已保存记忆 p')
 })
 
 // ---- memory_read ----

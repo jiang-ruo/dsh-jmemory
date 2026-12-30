@@ -17,6 +17,9 @@ function tmpRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-jmemory-test-'))
 }
 
+// 索引行里的时间：`YYYY-MM-DD HH:mm`，本机本地时间。
+const TIME = '\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}'
+
 // ---- 基础：项目 id、常量、路径映射、设置 ----
 test('projectIdForPath is stable and slug+hash shaped', () => {
   const p = 'E:\\work\\demo-workspace'
@@ -61,13 +64,17 @@ test('upsert writes a slug file and a MEMORY.md line; readMemories reads it back
   const text = fs.readFileSync(path.join(dir, 'pnpm-only.md'), 'utf8')
   assert.match(text, /^---\nname: pnpm-only\n/)
   assert.match(text, /metadata:\n  type: project/)
+  // 摘要只活在索引行里，记忆文件不再写一份副本。
+  assert.doesNotMatch(text, /description:/)
 
-  assert.match(readIndex(dir), /- \[pnpm-only\]\[v1\] — 这个项目统一用 pnpm 管理依赖/)
+  assert.match(readIndex(dir), new RegExp(`- \\[pnpm-only\\]\\[${TIME}\\] — 这个项目统一用 pnpm 管理依赖`))
 
   const items = readMemories(dir)
   assert.equal(items.length, 1)
   assert.equal(items[0].name, 'pnpm-only')
   assert.equal(items[0].type, 'project')
+  assert.equal(items[0].description, '这个项目统一用 pnpm 管理依赖')
+  assert.match(items[0].updated, new RegExp(`^${TIME}$`))
   assert.match(items[0].content, /\*\*Why:\*\*/)
 })
 
@@ -78,7 +85,7 @@ test('upsert with the same name updates in place (no duplicate index lines)', ()
   upsertMemory(dir, { name: 'a', description: 'two', type: 'user', content: 'second' })
   const lines = readIndex(dir).split('\n').filter((l) => l.includes('[a]'))
   assert.equal(lines.length, 1)
-  assert.equal(lines[0], '- [a][v2] — two')
+  assert.match(lines[0], new RegExp(`^- \\[a\\]\\[${TIME}\\] — two$`))
   assert.equal(readMemories(dir)[0].content, 'second')
 })
 
@@ -88,34 +95,40 @@ test('legacy index line with filename is upgraded on save', () => {
   ensureMemoryDir(dir)
   fs.writeFileSync(path.join(dir, 'MEMORY.md'), '## 记忆摘要\n\n- [a](a.md) — old\n')
   upsertMemory(dir, { name: 'a', description: 'new', type: 'user', content: 'x' })
-  assert.equal(readIndex(dir).trim(), '## 记忆摘要\n\n- [a][v1] — new')
+  assert.match(readIndex(dir).trim(), new RegExp(`^## 记忆摘要\\n\\n- \\[a\\]\\[${TIME}\\] — new$`))
 })
 
-// 连续保存不同记忆时，索引行之间不能夹空行（否则每个条目都会多占一行上下文）。
-test('consecutive saves keep one entry per line', () => {
+// 连续保存不同记忆时，索引行之间不能夹空行；新写入的排在最上面，最新在上。
+test('consecutive saves keep one entry per line, newest first', () => {
   const dir = path.join(tmpRoot(), 'memory')
   ensureMemoryDir(dir)
   upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'x' })
   upsertMemory(dir, { name: 'b', description: 'two', type: 'user', content: 'y' })
-  assert.equal(readIndex(dir).trim(), '## 记忆摘要\n\n- [a][v1] — one\n- [b][v1] — two')
+  const lines = readIndex(dir).trim().split('\n')
+  assert.equal(lines.length, 4)
+  assert.match(lines[2], new RegExp(`^- \\[b\\]\\[${TIME}\\] — two$`))
+  assert.match(lines[3], new RegExp(`^- \\[a\\]\\[${TIME}\\] — one$`))
+  assert.deepEqual(readMemories(dir).map((m) => m.name), ['b', 'a'])
 })
 
-// 版本号只在真的有变化时递增；正文变了而摘要没变要能被调用方看出来。
-test('version bumps only on real change; body-only change marks the summary stale', () => {
+// 时间只在真的有变化时刷新；内容没变就原样保留旧时间，不重写文件。
+test('updated only refreshes on real change; body-only change counts as a change', () => {
   const dir = path.join(tmpRoot(), 'memory')
   ensureMemoryDir(dir)
   const first = upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'x' })
-  assert.equal(first.version, 1)
+  assert.match(first.updated, new RegExp(`^${TIME}$`))
   assert.equal(first.changed, true)
 
   const repeat = upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'x' })
-  assert.equal(repeat.version, 1)
+  assert.equal(repeat.updated, first.updated)
   assert.equal(repeat.changed, false)
 
   const bodyOnly = upsertMemory(dir, { name: 'a', description: 'one', type: 'user', content: 'y' })
-  assert.equal(bodyOnly.version, 2)
-  assert.equal(bodyOnly.summaryStale, true)
-  assert.equal(readIndex(dir).trim(), '## 记忆摘要\n\n- [a][v2] — one')
+  assert.equal(bodyOnly.changed, true)
+  const lines = readIndex(dir).trim().split('\n').filter((l) => l.includes('[a]'))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], new RegExp(`^- \\[a\\]\\[${TIME}\\] — one$`))
+  assert.equal(readMemories(dir)[0].content, 'y')
 })
 
 // 单条正文上限：超过 5000 字符直接拒绝，提示拆条。

@@ -8,18 +8,26 @@ import { atomicWriteFile, ensureMemoryDir, readIndex } from './files'
 /** 一条记忆的 frontmatter 解析结果；缺哪个字段就是 null。 */
 export interface ParsedMemoryFile {
   name: string | null
-  description: string | null
   type: string | null
   content: string
 }
 
-/** 目录里一条记忆的摘要（不含 frontmatter 之外的结构）。 */
+/** 目录里一条记忆：摘要与时间来自 MEMORY.md 那一行，类型与正文来自记忆文件。 */
 export interface MemoryRecord {
   name: string
   description: string
   type: string
   file: string
   content: string
+  /** 最后更新时间（`YYYY-MM-DD HH:mm`，本机本地时间）；索引行里没有时为空串。 */
+  updated: string
+}
+
+/** MEMORY.md 里一行索引解析出的字段。 */
+export interface IndexEntry {
+  name: string
+  updated: string
+  description: string
 }
 
 /** 写入一条记忆的入参：都来自工具参数 / 请求体，字段类型不可信，由本模块逐项校验。 */
@@ -33,15 +41,10 @@ export interface MemoryInput {
 /** upsertMemory 的结果。 */
 export interface SavedMemory {
   name: string
-  description: string
-  type: string
-  file: string
-  /** 写入后的索引版本号；内容没变时保持不变。 */
-  version: number
-  /** 这次调用是否真的改了东西（描述 / 类型 / 正文任一变化）。 */
+  /** 这次写入记下的最后更新时间；内容没变时是原有的时间。 */
+  updated: string
+  /** 这次调用是否真的改了东西（摘要 / 类型 / 正文任一变化）。 */
   changed: boolean
-  /** 正文变了但摘要没变——调用方可据此提醒模型确认摘要。 */
-  summaryStale: boolean
 }
 
 /** deleteMemory 的结果。 */
@@ -59,41 +62,54 @@ export function stripQuotes(value: unknown): string {
   return v
 }
 
-// 只解析 frontmatter 里的 name / description / type 三个顶层字段；不引 YAML 依赖，
+// 只解析 frontmatter 里的 name / type 两个顶层字段；不引 YAML 依赖，
 // 手写正则对这个受控格式就够用。没有 frontmatter 就把整段当正文。
+// 摘要不存在文件里：它只存在于 MEMORY.md 那一行。
 export function parseMemoryFile(text: string): ParsedMemoryFile {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
-  if (!m) return { name: null, description: null, type: null, content: text }
+  if (!m) return { name: null, type: null, content: text }
   const front = m[1] ?? ''
   let name: string | null = null
-  let description: string | null = null
   let type: string | null = null
   for (const line of front.split(/\r?\n/)) {
     let mm: RegExpExecArray | null
     if (name === null && (mm = /^\s*name\s*:\s*(.*\S)\s*$/.exec(line))) name = stripQuotes(mm[1])
-    else if (description === null && (mm = /^\s*description\s*:\s*(.*\S)\s*$/.exec(line))) description = stripQuotes(mm[1])
     else if (type === null && (mm = /^\s*type\s*:\s*(.*\S)\s*$/.exec(line))) type = stripQuotes(mm[1])
   }
-  return { name, description, type, content: (m[2] ?? '').replace(/^\r?\n/, '') }
+  return { name, type, content: (m[2] ?? '').replace(/^\r?\n/, '') }
 }
 
-// 索引行直接写成给模型看的样子：`- [name][vN] — 摘要`。链接语法保留，让模型一眼认出这是条目名；
-// 不带文件名，索引内容可以原样进提示词，读取时不需要再加工。
-// 版本号让「正文改了、摘要没改」也能体现为索引文本变化，其它会话才会收到更新。
-export function renderIndexLine(name: string, description: string, version: number): string {
-  return `- [${name}][v${version}] — ${description}`
+// 记忆行里的时间只用来让人和模型看出「这条有多新」，精确到分钟，本机本地时间。
+export function formatTime(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-// 只收 .md 且跳过 MEMORY.md（索引不算记忆）；frontmatter 缺 name 时退回文件名；
-// 按文件名排序保证列表顺序稳定。
+// 索引行直接写成给模型看的样子：`- [name][2026-12-28 12:30] — 摘要`。链接语法保留，
+// 让模型一眼认出这是条目名；不带文件名，索引内容可以原样进提示词，读取时不需要再加工。
+// 时间让「正文改了、摘要没改」也能体现为索引文本变化，其它会话才会收到更新。
+export function renderIndexLine(name: string, updated: string, description: string): string {
+  return `- [${name}][${updated}] — ${description}`
+}
+
+// 反向解析索引行：方括号里的时间、破折号后的摘要都可能缺失。行首不是 `- [name]` 的
+// （标题、空行）返回 null。
+export function parseIndexLine(line: string): IndexEntry | null {
+  const m = /^-\s*\[([^\]]+)\](?:\[([^\]]*)\])?\s*(?:—\s*(.*))?$/.exec(line.trim())
+  if (!m) return null
+  return { name: (m[1] ?? '').trim(), updated: (m[2] ?? '').trim(), description: (m[3] ?? '').trim() }
+}
+
+// 顺序与摘要都来自 MEMORY.md：列表顺序就是索引行的顺序（写入时置顶，最新在上），文件里
+// 只读类型与正文。索引里没有对应行的记忆文件排在最后、摘要与时间留空，不让它从界面上消失。
 export function readMemories(dir: string): MemoryRecord[] {
+  const files = new Map<string, MemoryRecord>()
   let entries: fs.Dirent[]
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
   } catch {
-    return []
+    entries = []
   }
-  const out: MemoryRecord[] = []
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith('.md') || entry.name === MEMORY_FILE) continue
     let text: string
@@ -103,15 +119,26 @@ export function readMemories(dir: string): MemoryRecord[] {
       continue
     }
     const p = parseMemoryFile(text)
-    out.push({
-      name: p.name || entry.name.slice(0, -3),
-      description: p.description || '',
+    const name = p.name || entry.name.slice(0, -3)
+    files.set(name, {
+      name,
+      description: '',
       type: p.type || '',
       file: entry.name,
       content: p.content.trim(),
+      updated: '',
     })
   }
-  out.sort((a, b) => a.file.localeCompare(b.file))
+  const out: MemoryRecord[] = []
+  for (const line of readIndex(dir).split(/\r?\n/)) {
+    const entry = parseIndexLine(line)
+    if (entry === null) continue
+    const record = files.get(entry.name)
+    if (record === undefined) continue
+    files.delete(entry.name)
+    out.push({ ...record, description: entry.description, updated: entry.updated })
+  }
+  for (const record of [...files.values()].sort((a, b) => a.file.localeCompare(b.file))) out.push(record)
   return out
 }
 
@@ -125,32 +152,23 @@ export function readMemory(dir: string, name: unknown): MemoryRecord {
   return found
 }
 
-// 从索引行里取某条记忆的版本号；没有这一行、或旧行没有版本号，都算 0。
-function indexVersion(indexText: string, name: string): number {
-  const match = new RegExp(`^-\\s*\\[${name}\\]\\[v(\\d+)\\]`, 'm').exec(indexText)
-  return match === null ? 0 : Number(match[1])
-}
-
-// 用行首的 `- [name]` 作为匹配键，命中就原地替换那一行，保证同名更新不会产生重复索引行；
-// 找不到才追加。这样旧格式（`- [name](name.md) — …`）在下次保存时也会被就地升级成新格式。
+// 用行首的 `- [name]` 作为匹配键，命中的行整行丢弃后重新插到标题下的第一条：MEMORY.md 的
+// 行序就是展示顺序，最新动过的那条在最上面。旧格式行（带文件名、或方括号里是 `vN`）在这里
+// 被整行覆盖，不写迁移代码。
 function updateIndex(indexText: string, line: string, name: string): string {
-  // 先去掉结尾换行再切行：否则 split 会留下一个空串，追加时就会在两条之间夹一个空行。
+  // 先去掉结尾换行再切行：否则 split 会留下一个空串，拼回来就会在末尾多一个空行。
   const lines = indexText.length ? indexText.replace(/\n+$/, '').split(/\r?\n/) : []
   const needle = new RegExp(`^-\\s*\\[${name}\\]`)
-  let found = false
-  for (let i = 0; i < lines.length; i++) {
-    if (needle.test(lines[i] ?? '')) {
-      lines[i] = line
-      found = true
-      break
-    }
+  // 头部是开头的标题行（`# 记忆摘要`）。空行不算内容，重新拼时统一补一个。
+  const head: string[] = []
+  let i = 0
+  while (i < lines.length && (/^#/.test(lines[i] ?? '') || (lines[i] ?? '').trim() === '')) {
+    if ((lines[i] ?? '').trim() !== '') head.push(lines[i] as string)
+    i++
   }
-  if (!found) {
-    // 追加时分两种间距：紧跟标题要空一行，两条条目之间不空。
-    if ((lines[lines.length - 1] ?? '').startsWith('#')) lines.push('')
-    lines.push(line)
-  }
-  return lines.length > 0 ? `${lines.join('\n')}\n` : ''
+  const body = lines.slice(i).filter((existing) => !needle.test(existing))
+  const next = head.length > 0 ? [...head, '', line, ...body] : [line, ...body]
+  return `${next.join('\n')}\n`
 }
 
 // ------------------------------------------------------------ 写入与删除 ---
@@ -175,23 +193,20 @@ export function upsertMemory(dir: string, input: MemoryInput | null | undefined)
   }
 
   const file = `${name}.md`
-  const indexText = readIndex(dir)
   const previous = readMemories(dir).find((memory) => memory.name === name)
-  // 正文、摘要、类型三者都没变就不动版本、也不重写文件：否则每次重复保存都会让所有会话
+  // 正文、摘要、类型三者都没变就不动时间、也不重写文件：否则每次重复保存都会让所有会话
   // 收到一次「其实没变」的索引更新。
   const bodyChanged = previous === undefined || previous.content !== content
   const descriptionChanged = previous === undefined || previous.description !== description
   const typeChanged = previous === undefined || previous.type !== type
   const changed = bodyChanged || descriptionChanged || typeChanged
 
-  const currentVersion = indexVersion(indexText, name)
-  const version = currentVersion === 0 ? 1 : changed ? currentVersion + 1 : currentVersion
-
-  if (currentVersion !== 0 && !changed) {
-    return { name, description, type, file, version, changed: false, summaryStale: false }
+  if (previous !== undefined && !changed) {
+    return { name, updated: previous.updated, changed: false }
   }
 
-  const nextIndex = updateIndex(indexText, renderIndexLine(name, description, version), name)
+  const updated = formatTime()
+  const nextIndex = updateIndex(readIndex(dir), renderIndexLine(name, updated, description), name)
   if ([...nextIndex].length > MAX_INDEX_CHARS) {
     throw new Error('记忆过长，请删除过期条目或合理精简摘要条目。')
   }
@@ -199,7 +214,6 @@ export function upsertMemory(dir: string, input: MemoryInput | null | undefined)
   const text = [
     '---',
     `name: ${name}`,
-    `description: ${description}`,
     'metadata:',
     `  type: ${type}`,
     '---',
@@ -211,7 +225,7 @@ export function upsertMemory(dir: string, input: MemoryInput | null | undefined)
   ensureMemoryDir(dir)
   atomicWriteFile(path.join(dir, file), text)
   atomicWriteFile(path.join(dir, MEMORY_FILE), nextIndex)
-  return { name, description, type, file, version, changed, summaryStale: bodyChanged && !descriptionChanged }
+  return { name, updated, changed }
 }
 
 // 只有索引里确实有这一行时才重写 MEMORY.md，避免无谓的写入。

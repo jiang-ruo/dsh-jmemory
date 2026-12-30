@@ -80,9 +80,7 @@ export function registerTools(ctx: Context, scope: WorkspaceScope): void {
       const cwd = scope.cwdForExecution(exec)
       const dir = scope.dirForCwd(cwd)
       const saved = upsertMemory(dir, args as MemoryInput)
-      if (!saved.changed) return `记忆 ${saved.name} 内容没有变化（v${saved.version}），未写入。`
-      const text = `已保存记忆 ${saved.name}（${saved.type}，v${saved.version}）。`
-      return saved.summaryStale ? `${text}\n注意：正文变了但摘要没变，确认摘要是否仍然准确。` : text
+      return `已保存记忆 [${saved.name}]`
     },
   }))
 
